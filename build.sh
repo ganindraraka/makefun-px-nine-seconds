@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Build the "Nine seconds before the deadline" video (9:16, 1080x1920).
-set -e
+# All rendering is ffmpeg: a title, a 9-to-1 countdown (one clip per digit), a zero
+# card, five punch cards, then make.fun's referral end card played after the body.
+set -euo pipefail
 cd "$(dirname "$0")"
 FONT="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FONT2="/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
 W=1080; H=1920
 FPS=30
+
+for f in "$FONT" "$FONT2"; do
+  [ -f "$f" ] || { echo "missing font: $f" >&2; exit 1; }
+done
 
 # ---- 1. The 9-to-0 countdown segment (the core of the video) ----
 # Each number gets its own 1.6s clip: a huge number, colour shifting to red as it runs out.
@@ -74,3 +80,17 @@ ffmpeg -y -v error -i body_raw.mp4 -f lavfi -i anullsrc=channel_layout=stereo:sa
 echo "body duration:"
 ffprobe -v error -show_entries format=duration -of csv=p=0 body.mp4
 ls -la body.mp4
+
+# ---- 7. end card after the body, and the final render ----
+ffmpeg -y -v error -i assets/endcard-9x16.webm -vf "scale=${W}:${H},fps=${FPS}" \
+  -c:v libx264 -pix_fmt yuv420p -an endcard_clip.mp4 2>/dev/null
+printf "file 'body.mp4'\nfile 'endcard_clip.mp4'\n" > final_list.txt
+ffmpeg -y -v error -f concat -safe 0 -i final_list.txt \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac -b:a 128k nine-seconds-before-the-deadline.mp4 2>/dev/null
+
+# ---- 8. report what we made, so a wrong frame size or codec is caught here ----
+echo "final: nine-seconds-before-the-deadline.mp4"
+ffprobe -v error -select_streams v:0 \
+  -show_entries stream=codec_name,width,height -of default=nw=1 nine-seconds-before-the-deadline.mp4
+ffprobe -v error -show_entries format=duration -of csv=p=0 nine-seconds-before-the-deadline.mp4
+ls -la nine-seconds-before-the-deadline.mp4
